@@ -4,3 +4,6 @@ node_modules/
 dist/
 server/data/
 data/
+
+# 本机项目级覆盖（不提交）
+AGENTS.local.md

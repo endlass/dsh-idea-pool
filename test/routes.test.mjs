@@ -330,3 +330,30 @@ test('requestRejection：没有鉴权服务直接 403，正常服务透传状态
   const viaCtx = { get: (name) => (name === 'connection' ? { requestRejection: () => 401 } : undefined) }
   assert.equal(requestRejection(viaCtx, makeReq()), 401)
 })
+
+test('requestRejection：0.2.3+ 用 isTrustedRequest / isTrusted 兜底（requestRejection 已移除）', () => {
+  // alpha.3 起 connection 只剩内部栅栏：true 放行、false 拒绝。
+  const trusted = { connection: { isTrustedRequest: () => true } }
+  assert.equal(requestRejection(trusted, makeReq()), undefined)
+  const untrusted = { connection: { isTrustedRequest: () => false } }
+  assert.equal(requestRejection(untrusted, makeReq()), 403)
+  // 0.2.2 之前的内部命名。
+  const legacy = { connection: { isTrusted: () => true } }
+  assert.equal(requestRejection(legacy, makeReq()), undefined)
+  // 内部栅栏抛错仍然 fail closed。
+  const throwing = { connection: { isTrustedRequest: () => { throw new Error('boom') } } }
+  assert.equal(requestRejection(throwing, makeReq()), 403)
+  // requestRejection 存在时优先用它（旧宿主行为不变）。
+  const both = { connection: { requestRejection: () => undefined, isTrustedRequest: () => false } }
+  assert.equal(requestRejection(both, makeReq()), undefined)
+})
+
+test('requestRejection：isTrustedRequest 只收到 { headers }（契约 §3）', () => {
+  const seen = []
+  const ctx = { connection: { isTrustedRequest: (input) => { seen.push(input); return true } } }
+  const req = makeReq({ headers: { host: '127.0.0.1:3000', 'sec-fetch-site': 'same-origin' } })
+  assert.equal(requestRejection(ctx, req), undefined)
+  assert.equal(seen.length, 1)
+  assert.deepEqual(Object.keys(seen[0]), ['headers'])
+  assert.equal(seen[0].headers.host, '127.0.0.1:3000')
+})

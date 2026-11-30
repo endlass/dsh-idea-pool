@@ -12,12 +12,12 @@
 
 ## 方式一：从 npm 安装
 
-在 DSH 里打开「插件」页 → 添加插件 → 输入包名 `dsh-idea-pool@0.3.1`。
+在 DSH 里打开「插件」页 → 添加插件 → 输入包名 `dsh-idea-pool@0.3.2`。
 
 或命令行（把 `desktop` 换成你实际使用的 profile）：
 
 ```bash
-dsh plugin --profile desktop add dsh-idea-pool@0.3.1
+dsh plugin --profile desktop add dsh-idea-pool@0.3.2
 ```
 
 ## 方式二：从 tgz / 本地源码目录安装

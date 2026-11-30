@@ -4,7 +4,7 @@
 
 - Published to npm as `dsh-idea-pool@0.3.1` (`latest`).
 
-## Unreleased — 开源就绪
+## 0.3.2 — 2026-11-30
 
 ### 修复
 - **兼容 DSH 0.2.3+：`connection.requestRejection()` 被移除**。新宿主只留 `admit()`，但它内部读 `connection.authentication`（未注册成独立服务），外部插件调用会抛 `cannot get property "connection.authentication" without inject`。改为能力探测：`requestRejection()`（0.2.2 及更早）→ `isTrustedRequest()` / `isTrusted()`（0.2.3 起，只做 Host/Origin 栅栏；凭据校验已由 webServer 路由的 `auth` 默认 `required` 在进 handler 前完成）→ 都没有则 403（保持 fail closed）。已在火山云 `0.2.3-alpha.3` 实测：带凭据 200、无凭据 401（宿主层）、`sec-fetch-site: cross-site` 与异源 `Origin` 均 403（宿主层）。

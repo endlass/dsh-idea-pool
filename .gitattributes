@@ -1,0 +1,4 @@
+# client.js 是 esbuild 构建产物，永远输出 LF。
+# Windows 上 core.autocrlf=true 会把检出内容转成 CRLF，于是每次 `npm run build`
+# 之后 git 都判它「已修改」（内容其实一致，只是行尾不同）。钉成 LF 后构建完即干净。
+client.js text eol=lf

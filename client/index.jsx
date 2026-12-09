@@ -301,17 +301,24 @@ function CaptureBar({ highlight }) {
     }
   }
 
+  // 点卡片空白/内边距也进入输入；按钮与「更多选项」里的字段不抢焦点
+  const focusFromCard = (event) => {
+    if (event.target.closest('button, input, textarea, .ip-capture-extra')) return
+    inputRef.current?.focus()
+  }
+
   const collapsed = !focused && !expanded && !raw && !title && !summary && !gist && !tags
   return (
     <section
       className={`ip-capture ${collapsed ? 'is-collapsed' : ''} ${focused ? 'is-focused' : ''} ${highlight ? 'is-highlight' : ''}`}
       aria-label={t('录入灵感')}
+      onClick={focusFromCard}
     >
       <div className="ip-capture-main">
         <textarea
           ref={inputRef}
           className="ip-capture-input"
-          rows={2}
+          rows={1}
           value={raw}
           placeholder={t('想到什么就写什么，回车换行，⌘/Ctrl+Enter 入池')}
           aria-label={t('想法原文')}
@@ -321,17 +328,19 @@ function CaptureBar({ highlight }) {
           onKeyDown={onKeyDown}
         />
         <div className="ip-capture-side">
+          {/* 点它会先让 textarea 失焦，空闲态随即把按钮 display:none 掉、click 丢失：mousedown 保住焦点 */}
           <button
             type="button"
             className={`ip-capture-toggle ${expanded ? 'is-open' : ''}`}
             aria-expanded={expanded}
+            onMouseDown={(event) => event.preventDefault()}
             onClick={() => setExpanded(value => !value)}
           >
             <Icon name="chevD" size={13} />
             <span>{t(expanded ? '收起选项' : '更多选项')}</span>
           </button>
           <span className="ip-cmdhint">{t('⌘/Ctrl+Enter 保存')}</span>
-          <Button variant="primary" icon="plus" onClick={submit} disabled={busy}>
+          <Button variant="primary" icon="plus" onMouseDown={(event) => event.preventDefault()} onClick={submit} disabled={busy}>
             {busy ? t('保存中…') : t('入池')}
           </Button>
         </div>

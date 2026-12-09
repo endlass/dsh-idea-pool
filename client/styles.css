@@ -115,16 +115,22 @@
   box-shadow: var(--ip-shadow);
   transition: border-color 0.2s ease, box-shadow 0.2s ease;
 }
-.ip-capture.is-focused { border-color: color-mix(in srgb, var(--ip-primary) 50%, var(--ip-line)); }
-.ip-capture.is-highlight { border-color: color-mix(in srgb, var(--ip-primary) 40%, var(--ip-line)); box-shadow: 0 0 0 3px color-mix(in srgb, var(--ip-primary) 10%, transparent); }
-.ip-capture-main { display: flex; align-items: flex-end; gap: 10px; padding: 10px 12px; }
+.ip-capture.is-focused {
+  border-color: color-mix(in srgb, var(--ip-primary) 45%, var(--ip-line));
+  box-shadow: var(--ip-shadow), 0 0 0 3px color-mix(in srgb, var(--ip-primary) 10%, transparent);
+}
+.ip-capture.is-highlight {
+  border-color: color-mix(in srgb, var(--ip-primary) 40%, var(--ip-line));
+  box-shadow: var(--ip-shadow), 0 0 0 3px color-mix(in srgb, var(--ip-primary) 12%, transparent);
+}
+.ip-capture-main { display: flex; align-items: flex-end; gap: 8px; padding: 4px 10px; }
 .ip-capture-input {
   flex: 1; min-width: 0;
   display: block;
   border: 0; outline: none; resize: none;
   background: transparent;
-  min-height: 46px; max-height: 208px;
-  padding: 5px 2px;
+  min-height: 32px; max-height: 208px;
+  padding: 5px 4px;
   font-size: 14px; line-height: 22px;
   color: var(--ip-ink);
   overflow-y: auto;
@@ -132,7 +138,12 @@
   scrollbar-color: var(--ip-line-strong) transparent;
 }
 .ip-capture-input::placeholder { color: var(--ip-ink4); }
-.ip-capture-side { display: flex; align-items: center; gap: 8px; padding-bottom: 3px; flex: none; }
+/* 焦点只画在整张卡片上。.ip-root :focus-visible 的权重 (0,2,0) 高于
+   .ip-capture-input (0,1,0)，不显式压掉就会在文本域里再画一圈 2px 蓝框，
+   视觉上像"输入框里还有一层内边距"。 */
+.ip-root .ip-capture-input:focus,
+.ip-root .ip-capture-input:focus-visible { outline: none; }
+.ip-capture-side { display: flex; align-items: center; gap: 8px; padding-bottom: 0; flex: none; }
 .ip-cmdhint { font-size: 11.5px; color: var(--ip-ink4); white-space: nowrap; }
 .ip-capture-toggle {
   display: inline-flex; align-items: center; gap: 4px;
@@ -626,9 +637,7 @@
 .ip-settings-head p { margin: 0; font-size: 12px; line-height: 18px; color: var(--ip-ink3); }
 .ip-settings-group .ip-dialog-row { padding-top: 9px; padding-bottom: 7px; }
 
-/* 空闲录入条收成单行入口；聚焦/有内容再展开 */
-.ip-capture.is-collapsed { padding: 6px 10px; }
-.ip-capture.is-collapsed .ip-capture-input { height: 22px !important; min-height: 22px; padding: 0; }
+/* 空闲态只收起次要控件，不改内边距和行高：聚焦瞬间文字不再横向跳 8px */
 .ip-capture.is-collapsed .ip-capture-toggle,
 .ip-capture.is-collapsed .ip-cmdhint { display: none; }
 .ip-capture.is-collapsed .ip-capture-side { align-items: center; }

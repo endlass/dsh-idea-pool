@@ -1,5 +1,6 @@
 // 测试共用工具：临时数据目录、模拟 Node 原生 req/res、模拟 Cordis ctx。
 // 文件名不以 .test.mjs 结尾，`node --test test/*.test.mjs` 不会把它当测试跑。
+import assert from 'node:assert/strict'
 import { mkdtemp, rm } from 'node:fs/promises'
 import { createServer } from 'node:http'
 import { tmpdir } from 'node:os'
@@ -8,6 +9,26 @@ import { Readable } from 'node:stream'
 
 export async function tempRoot(label = 'idea-pool-test') {
   return mkdtemp(join(tmpdir(), `${label}-`))
+}
+
+/** 是否 POSIX 权限位有意义的平台（Windows 没有）。 */
+export const POSIX_MODES = process.platform !== 'win32'
+
+/**
+ * 断言文件/目录的 POSIX 权限位，形如 0o600 / 0o700。
+ *
+ * Windows 上 `chmod` 只影响只读标志，`stat().mode` 恒报 0o666 / 0o444，
+ * 照抄 POSIX 断言会永远红。所以 win32 直接跳过——权限位的真实校验由
+ * GitHub Actions 的 ubuntu 任务负责，Windows 侧只跑功能断言。
+ *
+ * @param {{ mode: number }} info - `fs.stat()` 的返回值。
+ * @param {number} expected - 期望值，如 `0o600`。
+ * @param {string} [label] - 失败时用于定位的说明。
+ */
+export function assertPosixMode(info, expected, label = '权限位') {
+  if (!POSIX_MODES) return
+  const actual = info.mode & 0o777
+  assert.equal(actual, expected, `${label}：期望 0o${expected.toString(8)}，实际 0o${actual.toString(8)}`)
 }
 
 export async function cleanup(root) {

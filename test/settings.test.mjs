@@ -4,7 +4,7 @@ import assert from 'node:assert/strict'
 import { readdir, readFile, stat, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import { CLOUD_DEFAULT_BASE, Settings, cloudKeyHint, defaultSettings, publicSettings } from '../lib/settings.mjs'
-import { cleanup, tempRoot } from './helpers.mjs'
+import { assertPosixMode, cleanup, tempRoot } from './helpers.mjs'
 
 async function withRoot(fn) {
   const root = await tempRoot('idea-pool-settings')
@@ -43,7 +43,7 @@ test('读取迁移：v0.1 文件（空 base / hasKey）→ v0.2 形态，mode �
     // v0.1 没落盘 key：只会读 cloud.apiKey；顶层 apiKey 与 hasKey 都不采信
     assert.equal(value.cloud.apiKey, '')
     // 读时把文件权限修回 600
-    assert.equal((await stat(file)).mode & 0o777, 0o600)
+    assertPosixMode(await stat(file), 0o600, 'settings.json')
   })
 })
 
@@ -70,8 +70,8 @@ test('update：写入 600、原子写、只留一份、目录 700', async () => 
     assert.equal(next.device, 'dsh-new')
     assert.equal(next.mode, 'cloud')
     const file = join(root, 'settings.json')
-    assert.equal((await stat(file)).mode & 0o777, 0o600)
-    assert.equal((await stat(root)).mode & 0o777, 0o700)
+    assertPosixMode(await stat(file), 0o600, 'settings.json')
+    assertPosixMode(await stat(root), 0o700, '设置目录')
     const files = await readdir(root)
     assert.deepEqual(files.filter((name) => name.includes('.tmp')), [])
     const saved = await json(file)

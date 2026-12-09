@@ -4,6 +4,12 @@
 
 - Published to npm as `dsh-idea-pool@0.3.1` (`latest`).
 
+## Unreleased
+
+### 打磨（2026-12-09）
+- 录入条收紧：空闲态单行起（`rows=1`，最小高 32px）、点卡片任意空白处即聚焦输入、去掉文本域内层焦点环（只保留整张卡片的一圈）、去掉空闲态叠加内边距造成的聚焦横向跳动。
+- 测试跨平台：新增 `assertPosixMode()`（Windows 上跳过 POSIX 权限位断言），路径期望值改用 `path.join()` 拼装；`npm test` 在 Windows 上全绿（128/128，修前 6 个用例恒红；GitHub CI 只跑 ubuntu，权限位实测仍由该任务覆盖）。
+
 ## 0.3.2 — 2026-11-30
 
 ### 修复

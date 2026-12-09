@@ -6,7 +6,7 @@ import { join } from 'node:path'
 import { IdeaService } from '../lib/service.mjs'
 import { createRouteHandler } from '../lib/routes.mjs'
 import { Settings } from '../lib/settings.mjs'
-import { call, cleanup, makeCtx, startMockCloud, tempRoot } from './helpers.mjs'
+import { assertPosixMode, call, cleanup, makeCtx, startMockCloud, tempRoot } from './helpers.mjs'
 
 const API_KEY = 'test-key-1234'
 
@@ -182,7 +182,7 @@ test('settings 规则：mode/base/apiKey/clearKey 校验与 600 落盘，公开�
     assert.equal(settings.settings.cloud.keyHint, '')
 
     const file = join(root, 'settings.json')
-    assert.equal((await stat(file)).mode & 0o777, 0o600)
+    assertPosixMode(await stat(file), 0o600, 'settings.json')
     const saved = JSON.parse(await readFile(file, 'utf8'))
     assert.equal(saved.cloud.apiKey, '')
     assert.equal(saved.mode, 'local')

@@ -5,7 +5,7 @@ import { readdir, readFile, stat, utimes, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import { MAX_UNDO, LocalStore, dshHome, ideaPoolRoot, revertChange } from '../lib/store-local.mjs'
 import { formatIdeaNo } from '../lib/contract.mjs'
-import { cleanup, tempRoot } from './helpers.mjs'
+import { assertPosixMode, cleanup, tempRoot } from './helpers.mjs'
 
 function row(number, created = new Date().toISOString()) {
   return {
@@ -38,7 +38,8 @@ async function withStore(fn) {
 
 test('路径：$DSH_HOME/idea-pool，默认 ~/.dsh', () => {
   assert.equal(dshHome({ DSH_HOME: '/tmp/home-x' }), '/tmp/home-x')
-  assert.equal(ideaPoolRoot({ DSH_HOME: '/tmp/home-x' }), '/tmp/home-x/idea-pool')
+  // 用 join 拼期望值：Windows 上 path.join 产出反斜杠，写死 `/tmp/home-x/idea-pool` 会误判
+  assert.equal(ideaPoolRoot({ DSH_HOME: '/tmp/home-x' }), join('/tmp/home-x', 'idea-pool'))
   assert.match(dshHome({}), /\.dsh$/)
 })
 
@@ -54,9 +55,9 @@ test('首次访问生成空库；目录 700、state.json 600', async () => {
       meta: { updated_at: state.meta.updated_at },
     })
     const info = await stat(store.file)
-    assert.equal(info.mode & 0o777, 0o600)
+    assertPosixMode(info, 0o600, 'state.json')
     const dirInfo = await stat(store.root)
-    assert.equal(dirInfo.mode & 0o777, 0o700)
+    assertPosixMode(dirInfo, 0o700, '存储目录')
   })
 })
 
@@ -195,7 +196,7 @@ test('每日备份：写入前复制一份，当天不重复，隔天覆盖，�
     })
     const bak = await json(first.bakFile)
     assert.equal(bak.ideas.length, 3)
-    assert.equal((await stat(first.bakFile)).mode & 0o777, 0o600)
+    assertPosixMode(await stat(first.bakFile), 0o600, '每日备份')
     const baks = (await readdir(root)).filter((name) => name.startsWith('state.json.bak'))
     assert.deepEqual(baks, ['state.json.bak'])
   })

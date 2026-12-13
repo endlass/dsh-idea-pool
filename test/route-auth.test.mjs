@@ -20,6 +20,15 @@ test('admit 返回 { peer }：放行', async () => {
   assert.deepEqual(json, { ok: true, mode: 'local', count: 0 })
 })
 
+test('admit 返回 { peer: undefined } / { peer: null }：不得当放行（fail closed）', async () => {
+  for (const peer of [undefined, null]) {
+    const ctx = { connection: { admit: () => ({ peer }) } }
+    const { res, json } = await hit(createRouteHandler({ ctx, service }))
+    assert.equal(res.statusCode, 403, `peer=${String(peer)} 必须 403`)
+    assert.equal(json.ok, false)
+  }
+})
+
 test('admit 返回 { rejection: 401 }：原样 401（未认证）', async () => {
   const ctx = { connection: { admit: () => ({ rejection: 401 }) } }
   const { res, json } = await hit(createRouteHandler({ ctx, service }))

@@ -6,6 +6,13 @@
 
 ## Unreleased
 
+### 鉴权（2026-12-13，P0）
+- 严格走官方公开契约：优先 `connection.admit(request)`（0.3 起，来源策略 + 凭据一步到位，返回 `{ peer }` / `{ rejection: 401|403 }`）；保留 0.2.2 及更早的 `requestRejection()` 兼容分支；`isTrustedRequest()` / `isTrusted()` 降级为公开 `admit()` 之后的兜底，且只用于否决。
+- 显式声明 `connection.authentication` 依赖：`index.js` 用 `ctx.inject` 建一个只供鉴权使用的子上下文；0.2.x 没有该服务时子上下文不加载，admissionCtx 保持原 ctx，行为不变。`admit()` 抛错时降级到兜底并告警一次（不刷屏），未校验请求绝不因此放行。
+- 写请求的 `sec-fetch-site` 检查与 1 MB body 上限保持不变。
+- 测试：新增 `test/route-auth.test.mjs`（13 组：admit 放行 / 401 / 403、请求形状、抛错兜底与告警一次、无栅栏 403、0.2.x 兼容、admit 优先于 requestRejection、跨站写、注入子上下文）；`npm test` 141/141。
+- 实测更正：在 cordis 4.2.0 + `dsh-client-connection@0.3.0-rc.1` 下，`admit()` 不额外注入 `connection.authentication` 也能工作（`authentication` 是 Connection 实例的自有字段）；0.3.2 记录的 `cannot get property "connection.authentication" without inject` 来自**直接访问该嵌套服务**，不是 `admit()` 内部。
+
 ### 打磨（2026-12-09）
 - 录入条收紧：空闲态单行起（`rows=1`，最小高 32px）、点卡片任意空白处即聚焦输入、去掉文本域内层焦点环（只保留整张卡片的一圈）、去掉空闲态叠加内边距造成的聚焦横向跳动。
 - 测试跨平台：新增 `assertPosixMode()`（Windows 上跳过 POSIX 权限位断言），路径期望值改用 `path.join()` 拼装；`npm test` 在 Windows 上全绿（128/128，修前 6 个用例恒红；GitHub CI 只跑 ubuntu，权限位实测仍由该任务覆盖）。

@@ -21,7 +21,22 @@ export function apply(ctx) {
   const store = new LocalStore({ root })
   const settings = new Settings({ root, device: store.device })
   const service = new IdeaService({ store, settings })
-  const handler = createRouteHandler({ ctx, service })
+
+  // DSH 0.3 公开契约：`connection.admit(request)` 内部读 `connection.authentication`。
+  // Cordis 的 Service 代理会把这次属性读取归到**调用方 fiber** 的 inject 上，所以直接在
+  // 只注入 connection 的 ctx 里调用会抛 "cannot get property ... without inject"（实测）。
+  // 这里显式建一个注入 connection.authentication 的子上下文专供鉴权；
+  // 0.2.x 没有这个服务，子上下文永不加载，admissionCtx 保持原 ctx（旧行为不变）。
+  let admissionCtx = ctx
+  if (typeof ctx.inject === 'function') {
+    ctx.inject(['connection.authentication'], (authed) => {
+      admissionCtx = authed
+      return () => {
+        admissionCtx = ctx
+      }
+    })
+  }
+  const handler = createRouteHandler({ ctx, service, admissionContext: () => admissionCtx })
 
   ctx.effect(
     () => ctx.webServer.register({ kind: 'prefix', path: '/idea-pool', handler }),

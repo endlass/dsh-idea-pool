@@ -84,7 +84,7 @@ export async function call(handler, options) {
  * @param {{rejection?: number}} [options] - connection.requestRejection 的返回值。
  */
 export function makeCtx({ rejection } = {}) {
-  const registrations = { webServer: [], tools: [] }
+  const registrations = { webServer: [], tools: [], inject: [] }
   const disposers = []
   const ctx = {
     connection: { requestRejection: () => rejection },
@@ -106,6 +106,14 @@ export function makeCtx({ rejection } = {}) {
     },
     effect(callback) {
       const dispose = callback()
+      disposers.push(typeof dispose === 'function' ? dispose : () => {})
+      return () => {}
+    },
+    // 可选注入（0.3 admit 的 connection.authentication）：mock 里立即挂载，
+    // 便于断言 index.js 确实声明了该依赖。
+    inject(deps, callback) {
+      registrations.inject.push(Array.isArray(deps) ? [...deps] : deps)
+      const dispose = callback(ctx)
       disposers.push(typeof dispose === 'function' ? dispose : () => {})
       return () => {}
     },

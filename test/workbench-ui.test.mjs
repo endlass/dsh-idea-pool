@@ -27,6 +27,10 @@ test('三栏 UI：空间胶囊 / 正式主题 / 随手灵感 / 待审核 / 清�
   assert.equal(ui.includes('<Dialog'), true)
   assert.equal(ui.includes("import css from './styles.css'"), true, '工作台入口必须引入 styles.css')
   assert.equal(ui.includes('<style>{css}</style>'), true, 'WorkbenchApp 必须挂载 <style>{css}</style>，否则切入三栏后整页无样式')
+  assert.equal(ui.includes('target_if_rev: targetRev'), true, 'merge_into_existing 审批必须透传 target_if_rev 以兼容 Sprint 4 Phase A')
+  assert.equal(ui.includes("'agent_harvest'"), true, '来源映射应包含 agent_harvest')
+  assert.equal(ui.includes("moved: '已移至他处'"), true, '状态映射应包含 moved')
+  assert.equal(ui.includes('已采纳：仅补证据（未改动活文档）'), true, '默认并入审批不得误报为已更新活文档')
 })
 
 test('工作台状态：AbortController + 请求代次 + 丢弃迟到响应 + 切空间清空草稿/详情', async () => {

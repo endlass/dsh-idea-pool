@@ -482,4 +482,10 @@ export const EN = {
   "正在读取设置…": "Loading settings…",
   "已收下这条灵感": "Note captured",
   "已转为随手灵感，可在上方整理": "Converted to a quick note; organize it above",
+  "已移至他处": "Moved",
+  "自动收口": "Auto harvest",
+  "缺少目标主题版本，请刷新后重试": "Missing target topic version; refresh and try again",
+  "已采纳：仅补证据（未改动活文档）": "Accepted: evidence linked (living card unchanged)",
+  "已采纳：已补证据并更新活文档": "Accepted: evidence linked and living card updated",
+  "同时更新主题状态卡（默认仅补证据，不改动活文档）": "Also update the living state card (defaults to evidence only)",
 }

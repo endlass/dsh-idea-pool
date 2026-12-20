@@ -46,6 +46,7 @@ const SPARK_STATUS = {
   promoted: '已转主题',
   merged: '已并入',
   archived: '已归档',
+  moved: '已移至他处',
 }
 const SPARK_STATUS_OPTIONS = [
   ['all', '全部'],
@@ -53,6 +54,7 @@ const SPARK_STATUS_OPTIONS = [
   ['promoted', '已转主题'],
   ['merged', '已并入'],
   ['archived', '已归档'],
+  ['moved', '已移至他处'],
 ]
 const SPARK_SOURCES = [
   ['', '全部来源'],
@@ -60,6 +62,7 @@ const SPARK_SOURCES = [
   ['doubao_personal', '个人豆包'],
   ['doubao_work', '工作豆包'],
   ['agent_mcp', '会话采集'],
+  ['agent_harvest', '自动收口'],
   ['legacy_signal', '历史导入'],
 ]
 const SOURCE_LABEL = Object.fromEntries(SPARK_SOURCES.filter(([key]) => key))
@@ -80,6 +83,7 @@ const SIGNAL_STATE = {
   promoted: '已转主题',
   merged: '已并入',
   archived: '已归档',
+  moved: '已移至他处',
   open: '待处理',
   folded: '历史折叠',
   dismissed: '已忽略',
@@ -927,6 +931,20 @@ function WbReviewTab() {
     let sig = mode
     let successText = ''
     if (action === 'approve') {
+      const isMerge = p.proposal_type === 'merge_into_existing'
+      let targetRev = null
+      if (isMerge) {
+        const rawTargetRev = p.target && p.target.rev !== undefined && p.target.rev !== null
+          ? p.target.rev
+          : p.expected_target_rev
+        if (typeof rawTargetRev === 'number' && Number.isInteger(rawTargetRev) && rawTargetRev >= 0) {
+          targetRev = rawTargetRev
+        } else {
+          toast(t('缺少目标主题版本，请刷新后重试'), { error: true })
+          return
+        }
+      }
+      const applyUpdate = isMerge && mode === 'edit' && Boolean(d.applyCardUpdate)
       if (mode === 'edit') {
         if (!d.title.trim()) {
           toast(t('请填写标题'), { error: true })
@@ -941,14 +959,20 @@ function WbReviewTab() {
           draft_title: d.title,
           draft_gist: d.gist,
           draft_card_md: d.card,
-          apply_card_update: p.proposal_type === 'merge_into_existing' ? Boolean(d.applyCardUpdate) : false,
+          apply_card_update: applyUpdate,
+          ...(isMerge ? { target_if_rev: targetRev } : {}),
         }
         sig = 'edit:' + JSON.stringify(body)
       } else {
-        body = { if_rev: p.rev, apply_card_update: false }
+        body = {
+          if_rev: p.rev,
+          apply_card_update: false,
+          ...(isMerge ? { target_if_rev: targetRev } : {}),
+        }
+        if (isMerge) sig = `quick:t${targetRev}`
       }
-      successText = p.proposal_type === 'merge_into_existing'
-        ? t('已采纳，已并入主题')
+      successText = isMerge
+        ? (applyUpdate ? t('已采纳：已补证据并更新活文档') : t('已采纳：仅补证据（未改动活文档）'))
         : p.proposal_type === 'archive_stale' ? t('已采纳，已归档整理') : t('已采纳，已建立新主题')
     } else if (action === 'snooze') {
       successText = t('已暂缓 14 天')
@@ -1087,7 +1111,7 @@ function WbReviewTab() {
                   {p.proposal_type === 'merge_into_existing' ? (
                     <label className="wb-check">
                       <input type="checkbox" checked={d.applyCardUpdate} onChange={(event) => updateDraft(p, { applyCardUpdate: event.target.checked })} />
-                      <span>{t('同时更新主题状态卡')}</span>
+                      <span>{t('同时更新主题状态卡（默认仅补证据，不改动活文档）')}</span>
                     </label>
                   ) : null}
                   <div className="wb-edit-actions">

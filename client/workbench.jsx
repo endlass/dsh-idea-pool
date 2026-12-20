@@ -1,6 +1,7 @@
 // v0.4 云端三栏工作台：为 DSH 窄侧栏设计的单列阅读态界面。
 // 所有请求经本机 /idea-pool/api/workbench/* 代理；令牌只存在 Host 设置的 600 文件里。
 import React from 'react'
+import css from './styles.css'
 import { t, useLang } from './i18n.js'
 import {
   bootWorkbench,
@@ -1303,6 +1304,7 @@ export function WorkbenchApp({ SettingsDialog, clientEnv }) {
   }
   return (
     <div className="ip-root wb-root">
+      <style>{css}</style>
       <WorkbenchTopbar wb={wb} settings={settings} onOpenSettings={openSettings} />
       {content}
       {settingsOpen ? <SettingsDialog onClose={closeSettings} focusWorkbench={focusWorkbench} /> : null}

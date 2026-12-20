@@ -41,8 +41,43 @@ let snapshot = {
   continuityLoading: false,
   continuityRefreshing: false,
   continuityAt: 0,
+  // v0.4 云端三栏工作台（独立于旧列表与连续性状态）
+  wb: null,
   toast: null,
 }
+
+const WB_SECTIONS = ['summary', 'topics', 'sparks', 'proposals', 'queue', 'inboxes']
+const WB_EMPTY_FILTERS = () => ({
+  topicFilter: { status: 'all', q: '' },
+  sparkFilter: { status: 'raw', source_type: '', tag: '' },
+})
+const WB_EMPTY_MAP = (value) => Object.fromEntries(WB_SECTIONS.map((key) => [key, value]))
+
+function blankWorkbench(workspace = 'core', epoch = 0) {
+  return {
+    workspace,
+    epoch,
+    loading: false,
+    loaded: false,
+    refreshing: false,
+    error: null,
+    summary: null,
+    topics: [],
+    topicCounts: {},
+    sparks: [],
+    sparkNextCursor: null,
+    proposals: [],
+    proposalNextCursor: null,
+    queue: [],
+    inboxes: [],
+    ...WB_EMPTY_FILTERS(),
+    topicDetail: null,
+    errors: WB_EMPTY_MAP(null),
+    loadingSections: WB_EMPTY_MAP(false),
+  }
+}
+
+snapshot.wb = blankWorkbench()
 
 const listeners = new Set()
 
@@ -104,6 +139,12 @@ async function request(path, init) {
   try {
     res = await fetch(BASE + path, options)
   } catch (err) {
+    if (err && (err.name === 'AbortError' || err.code === 'ABORT_ERR')) {
+      const aborted = new Error('请求已取消')
+      aborted.name = 'AbortError'
+      aborted.status = 499
+      throw aborted
+    }
     throw new Error(t('连不上本机服务：{error}', { error: (err && err.message) || String(err) }))
   }
   let data = null
@@ -112,6 +153,9 @@ async function request(path, init) {
     const error = new Error((data && data.error) || t('请求失败（{status}）', { status: res.status }))
     // 带上 HTTP 状态：401 / 409 / 502 的分支处理在 report() 里
     error.status = res.status
+    if (data && typeof data.code === 'string') error.code = data.code
+    if (data && data.details && typeof data.details === 'object') error.details = data.details
+    if (data && data.current && typeof data.current === 'object') error.current = data.current
     throw error
   }
   return data || {}
@@ -498,6 +542,12 @@ export async function saveSettings(patch) {
       // 切引擎：先清掉旧引擎的列表/选中与旧连续性状态，避免旧数据一闪而过
       set({ ideas: [], selectedNo: null, detail: null, detailError: null, canUndo: false, continuity: null, continuityAt: 0 })
     }
+    if (settings && settings.mode === 'cloud' && hasWorkbenchAccess(settings)) {
+      // 三栏工作台启用后不拉旧 /api/state，避免没配旧 API Key 时弹出无关的鉴权提示。
+      set({ booted: true, loading: false, error: null })
+      toast(t('设置已保存'))
+      return settings
+    }
     toast(t('设置已保存'))
     try {
       await fetchState()
@@ -514,6 +564,12 @@ export async function saveSettings(patch) {
     report(err)
     return null
   }
+}
+
+/** 公开设置里是否至少有一个空间配置了可用的工作台令牌（只读布尔，不含密钥）。 */
+export function hasWorkbenchAccess(settings) {
+  const w = settings && settings.cloud && settings.cloud.workspaces
+  return Boolean(w && ((w.core && w.core.hasToken) || (w.work && w.work.hasToken)))
 }
 
 /** 兼容 v0.1 的只改设备名。 */
@@ -673,5 +729,400 @@ export async function exportJson() {
   } catch (err) {
     report(err)
     return false
+  }
+}
+
+/* ======================================================================
+ * v0.4 云端三栏工作台：请求代次 + AbortController + 迟到响应丢弃。
+ * 所有令牌都在 Host 侧；这里只把选中的 workspace 放到本机代理查询串。
+ * ==================================================================== */
+
+let wbGen = 0
+let wbController = null
+let wbTopicDetailSeq = 0
+const wbSeq = Object.fromEntries(WB_SECTIONS.map((key) => [key, 0]))
+
+function wbSet(patch) {
+  set({ wb: { ...snapshot.wb, ...(typeof patch === 'function' ? patch(snapshot.wb) : patch) } })
+}
+
+function wbSetError(name, message) {
+  wbSet((wb) => ({ errors: { ...wb.errors, [name]: message || null } }))
+}
+
+function wbSetLoading(name, value) {
+  wbSet((wb) => ({ loadingSections: { ...wb.loadingSections, [name]: Boolean(value) } }))
+}
+
+function wbStaleError() {
+  const error = new Error('旧空间响应已丢弃')
+  error.name = 'AbortError'
+  error.stale = true
+  error.status = 499
+  return error
+}
+
+function wbIsStale(err, gen, ws) {
+  return Boolean(
+    (err && (err.name === 'AbortError' || err.stale || err.status === 499))
+    || gen !== wbGen
+    || ws !== snapshot.wb.workspace,
+  )
+}
+
+export function newWorkbenchClientId(prefix = 'wb') {
+  return `${prefix}_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 10)}`
+}
+
+function withWbQuery(path, ws) {
+  return `${path}${path.includes('?') ? '&' : '?'}workspace=${encodeURIComponent(ws)}`
+}
+
+async function wbCall(ws, path, init, gen, signal) {
+  const data = await request(withWbQuery('api/workbench/' + path, ws), {
+    ...(init || {}),
+    signal: signal || wbController?.signal,
+  })
+  if (gen !== wbGen || ws !== snapshot.wb.workspace) throw wbStaleError()
+  if (!data || typeof data !== 'object' || data.ok !== true) {
+    const error = new Error('工作台返回结果异常，请稍后重试')
+    error.status = 502
+    throw error
+  }
+  return data
+}
+
+async function loadWbSection(name, path, apply) {
+  const gen = wbGen
+  const ws = snapshot.wb.workspace
+  const seq = ++wbSeq[name]
+  wbSetLoading(name, true)
+  wbSetError(name, null)
+  try {
+    const data = await wbCall(ws, path, {}, gen)
+    if (gen !== wbGen || ws !== snapshot.wb.workspace || seq !== wbSeq[name]) return null
+    apply(data)
+    wbSetLoading(name, false)
+    return data
+  } catch (err) {
+    if (wbIsStale(err, gen, ws) || seq !== wbSeq[name]) return null
+    wbSetError(name, (err && err.message) || String(err))
+    wbSetLoading(name, false)
+    return null
+  }
+}
+
+function wbTopicsPath() {
+  const params = new URLSearchParams()
+  const filter = snapshot.wb.topicFilter
+  if (filter.status && filter.status !== 'all') params.set('status', filter.status)
+  if (filter.q && filter.q.trim()) params.set('q', filter.q.trim())
+  params.set('limit', '500')
+  return `topics?${params.toString()}`
+}
+
+function wbLoadSummary() {
+  return loadWbSection('summary', 'summary', (data) => wbSet({ summary: data }))
+}
+
+function wbLoadTopics() {
+  return loadWbSection('topics', wbTopicsPath(), (data) => wbSet({
+    topics: Array.isArray(data.topics) ? data.topics : [],
+    topicCounts: data.counts && typeof data.counts === 'object' ? data.counts : {},
+  }))
+}
+
+function wbLoadSparks({ append = false } = {}) {
+  const filter = snapshot.wb.sparkFilter
+  if (append && (!snapshot.wb.sparkNextCursor || snapshot.wb.loadingSections.sparks)) return Promise.resolve(null)
+  const gen = wbGen
+  const ws = snapshot.wb.workspace
+  const seq = ++wbSeq.sparks
+  const params = new URLSearchParams()
+  params.set('status', filter.status || 'raw')
+  if (filter.source_type) params.set('source_type', filter.source_type)
+  if (filter.tag) params.set('tag', filter.tag)
+  params.set('limit', '60')
+  if (append && snapshot.wb.sparkNextCursor) params.set('cursor', snapshot.wb.sparkNextCursor)
+  wbSetLoading('sparks', true)
+  wbSetError('sparks', null)
+  return wbCall(ws, `sparks?${params.toString()}`, {}, gen).then((data) => {
+    if (gen !== wbGen || ws !== snapshot.wb.workspace || seq !== wbSeq.sparks) return null
+    const rows = Array.isArray(data.sparks) ? data.sparks : []
+    let merged = rows
+    if (append) {
+      const seen = new Set((snapshot.wb.sparks || []).map((row) => row.spark_id))
+      merged = [...snapshot.wb.sparks, ...rows.filter((row) => row && !seen.has(row.spark_id))]
+    }
+    wbSet({ sparks: merged, sparkNextCursor: data.next_cursor || null })
+    wbSetLoading('sparks', false)
+    return data
+  }).catch((err) => {
+    if (wbIsStale(err, gen, ws) || seq !== wbSeq.sparks) return null
+    wbSetError('sparks', (err && err.message) || String(err))
+    wbSetLoading('sparks', false)
+    return null
+  })
+}
+
+function wbLoadProposals({ append = false } = {}) {
+  if (append && (!snapshot.wb.proposalNextCursor || snapshot.wb.loadingSections.proposals)) return Promise.resolve(null)
+  const gen = wbGen
+  const ws = snapshot.wb.workspace
+  const seq = ++wbSeq.proposals
+  const params = new URLSearchParams()
+  params.set('status', 'pending')
+  params.set('limit', '20')
+  if (append && snapshot.wb.proposalNextCursor) params.set('cursor', snapshot.wb.proposalNextCursor)
+  wbSetLoading('proposals', true)
+  wbSetError('proposals', null)
+  return wbCall(ws, `proposals?${params.toString()}`, {}, gen).then((data) => {
+    if (gen !== wbGen || ws !== snapshot.wb.workspace || seq !== wbSeq.proposals) return null
+    const rows = Array.isArray(data.proposals) ? data.proposals : []
+    let merged = rows
+    if (append) {
+      const seen = new Set((snapshot.wb.proposals || []).map((row) => row.proposal_id))
+      merged = [...snapshot.wb.proposals, ...rows.filter((row) => row && !seen.has(row.proposal_id))]
+    }
+    wbSet({ proposals: merged, proposalNextCursor: data.next_cursor || null })
+    wbSetLoading('proposals', false)
+    return data
+  }).catch((err) => {
+    if (wbIsStale(err, gen, ws) || seq !== wbSeq.proposals) return null
+    wbSetError('proposals', (err && err.message) || String(err))
+    wbSetLoading('proposals', false)
+    return null
+  })
+}
+
+function wbLoadQueue() {
+  return loadWbSection('queue', 'queue?limit=200', (data) => wbSet({
+    queue: Array.isArray(data.signals) ? data.signals : [],
+  }))
+}
+
+function wbLoadInboxes() {
+  return loadWbSection('inboxes', 'inboxes', (data) => wbSet({
+    inboxes: Array.isArray(data.inboxes) ? data.inboxes : [],
+  }))
+}
+
+async function loadWorkbenchInternal({ quiet = false } = {}) {
+  const gen = wbGen
+  const ws = snapshot.wb.workspace
+  if (!wbController) wbController = new AbortController()
+  if (!quiet) wbSet({ loading: !snapshot.wb.loaded })
+  wbSet({ refreshing: quiet || snapshot.wb.loaded })
+  await Promise.allSettled([
+    wbLoadSummary(),
+    wbLoadTopics(),
+    wbLoadSparks(),
+    wbLoadProposals(),
+    wbLoadQueue(),
+    wbLoadInboxes(),
+  ])
+  if (gen !== wbGen || ws !== snapshot.wb.workspace) return
+  const errors = snapshot.wb.errors || {}
+  const firstError = WB_SECTIONS.map((key) => errors[key]).find(Boolean) || null
+  const fatal = errors.summary || null
+  wbSet({
+    loading: false,
+    loaded: snapshot.wb.loaded || !fatal,
+    refreshing: false,
+    error: firstError,
+  })
+}
+
+/** 切换工作台空间：取消旧请求、递增代次、清空旧数据/筛选/详情/错误。 */
+export async function switchWorkbench(workspace) {
+  const ws = workspace === 'work' ? 'work' : 'core'
+  if (ws === snapshot.wb.workspace && snapshot.wb.loaded && wbController && !wbController.signal.aborted) {
+    return
+  }
+  try { wbController?.abort() } catch { /* ignore */ }
+  wbGen += 1
+  wbController = new AbortController()
+  for (const key of WB_SECTIONS) wbSeq[key] = 0
+  wbTopicDetailSeq += 1
+  const epoch = (snapshot.wb.epoch || 0) + 1
+  const next = blankWorkbench(ws, epoch)
+  next.loading = true
+  next.loadingSections = WB_EMPTY_MAP(false)
+  set({ wb: next })
+  await loadWorkbenchInternal()
+}
+
+export async function bootWorkbench(initialWorkspace = 'core') {
+  if (snapshot.wb.loaded && snapshot.wb.workspace === initialWorkspace) return
+  await switchWorkbench(initialWorkspace)
+}
+
+export async function refreshWorkbench({ quiet = false } = {}) {
+  if (snapshot.wb.refreshing) return
+  await loadWorkbenchInternal({ quiet: true })
+  if (!quiet) {
+    if (snapshot.wb.error) toast(snapshot.wb.error, { error: true })
+    else toast(t('已刷新'))
+  }
+}
+
+export function setWbTopicFilter(patch) {
+  wbSet((wb) => ({
+    topicFilter: { ...wb.topicFilter, ...patch },
+    topicDetail: patch && Object.hasOwn(patch, 'status') ? null : wb.topicDetail,
+  }))
+  wbLoadTopics().catch(() => {})
+}
+
+export function setWbSparkFilter(patch) {
+  wbSet((wb) => ({ sparkFilter: { ...wb.sparkFilter, ...patch } }))
+  wbLoadSparks().catch(() => {})
+}
+
+export async function loadMoreWbSparks() {
+  return wbLoadSparks({ append: true })
+}
+
+export async function loadMoreWbProposals() {
+  return wbLoadProposals({ append: true })
+}
+
+export async function openWorkbenchTopic(no) {
+  const gen = wbGen
+  const ws = snapshot.wb.workspace
+  const seq = ++wbTopicDetailSeq
+  wbSet({ topicDetail: { ideaNo: no, loading: true, data: null, error: null } })
+  try {
+    const data = await wbCall(ws, `topics/${encodeURIComponent(no)}`, {}, gen)
+    if (gen !== wbGen || ws !== snapshot.wb.workspace || seq !== wbTopicDetailSeq) return null
+    wbSet({ topicDetail: { ideaNo: no, loading: false, data, error: null } })
+    return data
+  } catch (err) {
+    if (wbIsStale(err, gen, ws) || seq !== wbTopicDetailSeq) return null
+    wbSet({ topicDetail: { ideaNo: no, loading: false, data: null, error: (err && err.message) || String(err) } })
+    return null
+  }
+}
+
+export function closeWorkbenchTopic() {
+  wbTopicDetailSeq += 1
+  wbSet({ topicDetail: null })
+}
+
+/** 失败后的统一收尾：报告错误；409/过期时刷新当前空间，让卡片与角标回到真实状态。 */
+async function wbAfterWriteError(err, gen, ws) {
+  if (wbIsStale(err, gen, ws)) return null
+  toast((err && err.message) || String(err), { error: true })
+  if (Number(err?.status) === 409 || err?.code === 'proposal_stale_expired') {
+    await refreshWorkbench({ quiet: true })
+  }
+  return null
+}
+
+export async function captureWorkbenchSpark(content, clientId) {
+  const gen = wbGen
+  const ws = snapshot.wb.workspace
+  const text = String(content || '').trim()
+  if (!text) return null
+  try {
+    const data = await wbCall(ws, 'sparks', jsonInit('POST', {
+      content: text,
+      client_id: clientId || newWorkbenchClientId('wb_capture'),
+    }), gen)
+    if (gen !== wbGen || ws !== snapshot.wb.workspace) return null
+    toast(t('已收下这条灵感'))
+    await refreshWorkbench({ quiet: true })
+    return data
+  } catch (err) {
+    return wbAfterWriteError(err, gen, ws)
+  }
+}
+
+export async function workbenchSparkAction(sparkId, action, body, successText) {
+  const gen = wbGen
+  const ws = snapshot.wb.workspace
+  try {
+    const data = await wbCall(ws, `sparks/${encodeURIComponent(sparkId)}/${action}`, jsonInit('POST', body), gen)
+    if (gen !== wbGen || ws !== snapshot.wb.workspace) return null
+    if (successText) toast(successText)
+    await refreshWorkbench({ quiet: true })
+    return data
+  } catch (err) {
+    return wbAfterWriteError(err, gen, ws)
+  }
+}
+
+export async function workbenchProposalAction(proposalId, action, body, successText) {
+  const gen = wbGen
+  const ws = snapshot.wb.workspace
+  try {
+    const data = await wbCall(ws, `proposals/${encodeURIComponent(proposalId)}/${action}`, jsonInit('POST', body), gen)
+    if (gen !== wbGen || ws !== snapshot.wb.workspace) return null
+    if (successText) toast(successText)
+    await refreshWorkbench({ quiet: true })
+    return data
+  } catch (err) {
+    return wbAfterWriteError(err, gen, ws)
+  }
+}
+
+export async function workbenchResolveSignal(signalId, body, successText) {
+  const gen = wbGen
+  const ws = snapshot.wb.workspace
+  try {
+    const data = await wbCall(ws, `signals/${Number(signalId)}/resolve`, jsonInit('POST', body), gen)
+    if (gen !== wbGen || ws !== snapshot.wb.workspace) return null
+    if (successText) toast(successText)
+    await refreshWorkbench({ quiet: true })
+    return data
+  } catch (err) {
+    return wbAfterWriteError(err, gen, ws)
+  }
+}
+
+export async function materializeWorkbenchSignal(signalId, clientId) {
+  const gen = wbGen
+  const ws = snapshot.wb.workspace
+  try {
+    const data = await wbCall(ws, `inbox-signals/${Number(signalId)}/materialize`, jsonInit('POST', {
+      client_id: clientId || newWorkbenchClientId('wb_materialize'),
+    }), gen)
+    if (gen !== wbGen || ws !== snapshot.wb.workspace) return null
+    toast(t('已转为随手灵感，可在上方整理'))
+    await refreshWorkbench({ quiet: true })
+    return data
+  } catch (err) {
+    return wbAfterWriteError(err, gen, ws)
+  }
+}
+
+/** 模态框搜索/点选/采纳线索前读取主题详情：不修改主列表与已打开的详情。 */
+export async function fetchWorkbenchTopicForAction(no) {
+  const gen = wbGen
+  const ws = snapshot.wb.workspace
+  try {
+    const data = await wbCall(ws, `topics/${encodeURIComponent(no)}`, {}, gen)
+    if (gen !== wbGen || ws !== snapshot.wb.workspace) return null
+    return data
+  } catch (err) {
+    if (wbIsStale(err, gen, ws)) return null
+    toast((err && err.message) || String(err), { error: true })
+    return null
+  }
+}
+
+export async function searchWorkbenchTopics(q) {
+  const gen = wbGen
+  const ws = snapshot.wb.workspace
+  const params = new URLSearchParams()
+  if (String(q || '').trim()) params.set('q', String(q).trim())
+  params.set('limit', '50')
+  try {
+    const data = await wbCall(ws, `topics?${params.toString()}`, {}, gen)
+    if (gen !== wbGen || ws !== snapshot.wb.workspace) return []
+    return Array.isArray(data.topics) ? data.topics : []
+  } catch (err) {
+    if (!wbIsStale(err, gen, ws)) report(err)
+    return []
   }
 }

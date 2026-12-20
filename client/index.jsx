@@ -31,11 +31,13 @@ import {
   useStore,
 } from './store.js'
 import { Badge, Button, Dialog, Empty, Field, Icon, IconButton, Spinner, StatusBadge, Tag, Toast, copyText } from './ui.jsx'
+import { WorkbenchApp, shouldUseWorkbench } from './workbench.jsx'
 
 const PANEL_ID = 'idea-pool'
 // 不预置任何第三方后端（契约 CLOUD_DEFAULT_BASE = ''），云端基址由用户显式填写；
 // 输入框只把 EXAMPLE_CLOUD_BASE 当占位示例，不代表任何真实服务。
 const EXAMPLE_CLOUD_BASE = 'https://ideas.example.com/ideas/api'
+const DEFAULT_WORKBENCH_BASE = 'https://www.zhaoningyuan.com/ideas/api/v2/workbench'
 const STATUS_ORDER = ['pool', 'active', 'done', 'parked']
 const STATUS_LABELS = { pool: '已入池', active: '推进中', done: '已收口', parked: '搁置' }
 const TABS = [{ key: 'all', label: '全部' }, ...STATUS_ORDER.map(key => ({ key, label: STATUS_LABELS[key] }))]
@@ -1469,7 +1471,7 @@ function normalizeBaseUrl(value) {
   return String(value || '').trim().replace(/\/+$/, '')
 }
 
-function SettingsDialog({ onClose }) {
+function SettingsDialog({ onClose, focusWorkbench = false }) {
   const settings = useStore(s => s.settings)
   const storagePath = useStore(s => s.storagePath)
   const device = useStore(s => s.device)
@@ -1483,8 +1485,23 @@ function SettingsDialog({ onClose }) {
   const [importing, setImporting] = React.useState(false)
   const [clearing, setClearing] = React.useState(false)
   const [testResult, setTestResult] = React.useState(null)
+  const [wbBaseDraft, setWbBaseDraft] = React.useState('')
+  const [wbFileDrafts, setWbFileDrafts] = React.useState({ core: '', work: '' })
+  const [wbFileTouched, setWbFileTouched] = React.useState({ core: false, work: false })
+  const [wbTokenDrafts, setWbTokenDrafts] = React.useState({ core: '', work: '' })
+  const [wbClearing, setWbClearing] = React.useState('')
+  const wbSectionRef = React.useRef(null)
 
   React.useEffect(() => { loadSettings() }, [])
+  React.useEffect(() => {
+    if (!focusWorkbench) return undefined
+    const timer = window.setTimeout(() => {
+      if (wbSectionRef.current && typeof wbSectionRef.current.scrollIntoView === 'function') {
+        wbSectionRef.current.scrollIntoView({ block: 'start' })
+      }
+    }, 30)
+    return () => window.clearTimeout(timer)
+  }, [focusWorkbench])
   // 只在设置第一次到达时灌初值；之后会话内的 settings 变更（如清除 Key）不重置用户正在编辑的草稿
   const seededRef = React.useRef(false)
   React.useEffect(() => {
@@ -1494,14 +1511,27 @@ function SettingsDialog({ onClose }) {
     if (typeof settings.device === 'string') setDeviceDraft(settings.device)
     const savedBase = settings.cloud && typeof settings.cloud.base === 'string' ? settings.cloud.base : ''
     setBaseDraft(savedBase)
+    const savedWbBase = settings.cloud && typeof settings.cloud.workbenchBase === 'string'
+      ? settings.cloud.workbenchBase
+      : DEFAULT_WORKBENCH_BASE
+    setWbBaseDraft(savedWbBase)
   }, [settings])
 
   const savedCloud = (settings && settings.cloud) || {}
   const hasKey = Boolean(savedCloud.hasKey)
   const keyHint = typeof savedCloud.keyHint === 'string' ? savedCloud.keyHint : ''
   const savedBase = typeof savedCloud.base === 'string' ? savedCloud.base : ''
+  const savedWbBase = typeof savedCloud.workbenchBase === 'string' && savedCloud.workbenchBase
+    ? savedCloud.workbenchBase
+    : DEFAULT_WORKBENCH_BASE
+  const savedWorkbenches = savedCloud.workspaces && typeof savedCloud.workspaces === 'object'
+    ? savedCloud.workspaces
+    : {}
   const shownBase = normalizeBaseUrl(baseDraft) || savedBase
   const cloudDirty = normalizeBaseUrl(baseDraft) !== normalizeBaseUrl(savedBase) || keyDraft.trim() !== ''
+  const workbenchDirty = normalizeBaseUrl(wbBaseDraft) !== normalizeBaseUrl(savedWbBase)
+    || Boolean(wbTokenDrafts.core.trim() || wbTokenDrafts.work.trim())
+    || Boolean(wbFileTouched.core || wbFileTouched.work)
   const localPath = (settings && typeof settings.storagePath === 'string' && settings.storagePath) || storagePath
 
   const switchMode = (next) => {
@@ -1559,6 +1589,26 @@ function SettingsDialog({ onClose }) {
     setImporting(false)
   }
 
+  const clearWorkbenchPart = async (workspace, part) => {
+    const key = `${workspace}:${part}`
+    if (wbClearing) return
+    setWbClearing(key)
+    const patch = part === 'token'
+      ? { clearToken: true }
+      : { clearTokenFile: true }
+    const saved = await saveSettings({ cloud: { workspaces: { [workspace]: patch } } })
+    setWbClearing('')
+    if (!saved) return
+    if (part === 'token') {
+      setWbTokenDrafts((drafts) => ({ ...drafts, [workspace]: '' }))
+      toast(t('已清除这个空间的手填令牌'))
+    } else {
+      setWbFileDrafts((drafts) => ({ ...drafts, [workspace]: '' }))
+      setWbFileTouched((drafts) => ({ ...drafts, [workspace]: false }))
+      toast(t('已改为自动查找本机令牌文件'))
+    }
+  }
+
   const save = async () => {
     if (busy) return
     const nextMode = modeDraft === 'cloud' ? 'cloud' : 'local'
@@ -1576,18 +1626,37 @@ function SettingsDialog({ onClose }) {
     if (settings ? nextDevice !== settings.device : nextDevice !== device) patch.device = nextDevice
     if (nextMode === 'cloud') {
       const nextBase = normalizeBaseUrl(baseDraft)
-      if (!nextBase) {
-        toast(t('云端地址不能为空'), { error: true })
+      if (!nextBase && (keyDraft.trim() || hasKey)) {
+        toast(t('使用旧版云端列表时，云端地址不能为空'), { error: true })
         return
       }
-      if (!/^https?:\/\//i.test(nextBase)) {
+      if (nextBase && !/^https?:\/\//i.test(nextBase)) {
         toast(t('云端地址要以 http(s):// 开头'), { error: true })
         return
       }
       const cloud = {}
-      if (nextBase !== savedBase) cloud.base = nextBase
+      if (nextBase && nextBase !== savedBase) cloud.base = nextBase
       const nextKey = keyDraft.trim()
       if (nextKey) cloud.apiKey = nextKey
+      const nextWbBase = normalizeBaseUrl(wbBaseDraft) || DEFAULT_WORKBENCH_BASE
+      if (!/^https?:\/\//i.test(nextWbBase)) {
+        toast(t('工作台地址要以 http(s):// 开头'), { error: true })
+        return
+      }
+      if (normalizeBaseUrl(nextWbBase) !== normalizeBaseUrl(savedWbBase)) cloud.workbenchBase = nextWbBase
+      const workspaces = {}
+      for (const workspace of ['core', 'work']) {
+        const row = {}
+        const token = wbTokenDrafts[workspace].trim()
+        if (token) row.token = token
+        if (wbFileTouched[workspace]) {
+          const tokenFile = wbFileDrafts[workspace].trim()
+          if (tokenFile) row.tokenFile = tokenFile
+          else if (!token) row.clearTokenFile = true
+        }
+        if (Object.keys(row).length) workspaces[workspace] = row
+      }
+      if (Object.keys(workspaces).length) cloud.workspaces = workspaces
       if (Object.keys(cloud).length) patch.cloud = cloud
     }
     if (Object.keys(patch).length === 0) {
@@ -1598,6 +1667,19 @@ function SettingsDialog({ onClose }) {
     const saved = await saveSettings(patch)
     setBusy(false)
     if (saved) onClose()
+  }
+
+  const workbenchStatusText = (workspace, row) => {
+    if (row && row.hasToken) {
+      const where = row.source === 'manual'
+        ? t('已配置手填令牌')
+        : row.source === 'file'
+          ? t('已从指定文件读取')
+          : t('已自动读取本机令牌文件')
+      return t('{where}（末四位 {hint}）', { where, hint: row.hint || '****' })
+    }
+    if (row && row.source === 'file') return t('指定的令牌文件没有读到有效令牌，请检查路径')
+    return t('未找到自动令牌文件（~/.dsh/ideas-tokens/{workspace}-agent-rw.token）', { workspace })
   }
 
   return (
@@ -1716,6 +1798,104 @@ function SettingsDialog({ onClose }) {
           )}
         </section>
 
+        {/* v0.4 云端三栏工作台 */}
+        <section className="ip-settings-group" ref={wbSectionRef}>
+          <div className="ip-settings-head">
+            <h3>{t('三栏工作台')}</h3>
+            <p>{t('个人与工作各用一枚只读访问令牌，由插件在本机读取；令牌不会回传页面。')}</p>
+          </div>
+          {modeDraft === 'cloud' ? (
+            <>
+              <div className="ip-dialog-row">
+                <span className="ip-dialog-row-label">{t('工作台地址')}</span>
+                <div className="ip-dialog-row-main">
+                  <div className="ip-inline-row">
+                    <input
+                      className="ip-inline-input"
+                      value={wbBaseDraft}
+                      placeholder={DEFAULT_WORKBENCH_BASE}
+                      onChange={(event) => setWbBaseDraft(event.target.value)}
+                    />
+                  </div>
+                  <p className="ip-dialog-note">{t('默认已填好；只有改用自建服务时才需要修改。')}</p>
+                </div>
+              </div>
+              {['core', 'work'].map((workspace) => {
+                const saved = savedWorkbenches[workspace] || { hasToken: false, hint: '', source: 'auto' }
+                const title = workspace === 'core' ? t('个人空间') : t('工作空间')
+                return (
+                  <div className="ip-wb-setting-card" key={workspace}>
+                    <div className="ip-wb-setting-head">
+                      <strong>{title}</strong>
+                      <code>{workspace}</code>
+                      <span className={`ip-wb-token-state ${saved.hasToken ? 'is-ok' : 'is-missing'}`}>
+                        <i aria-hidden="true" />
+                        {workbenchStatusText(workspace, saved)}
+                      </span>
+                    </div>
+                    <label className="ip-wb-field">
+                      <span>{t('访问令牌')}</span>
+                      <div className="ip-inline-row">
+                        <input
+                          className="ip-inline-input"
+                          type="password"
+                          autoComplete="off"
+                          value={wbTokenDrafts[workspace]}
+                          placeholder={saved.hasToken
+                            ? t('已保存，末四位 {hint}；留空不改', { hint: saved.hint || '****' })
+                            : t('粘贴这个空间的访问令牌（只保存在本机）')}
+                          onChange={(event) => setWbTokenDrafts((drafts) => ({ ...drafts, [workspace]: event.target.value }))}
+                        />
+                        {saved.source === 'manual' && saved.hasToken ? (
+                          <Button
+                            size="sm"
+                            variant="danger"
+                            disabled={Boolean(wbClearing) || busy}
+                            onClick={() => clearWorkbenchPart(workspace, 'token')}
+                          >
+                            {wbClearing === `${workspace}:token` ? t('清除中…') : t('清除手填令牌')}
+                          </Button>
+                        ) : null}
+                      </div>
+                    </label>
+                    <label className="ip-wb-field">
+                      <span>{t('或读取本机令牌文件')}</span>
+                      <div className="ip-inline-row">
+                        <input
+                          className="ip-inline-input"
+                          autoComplete="off"
+                          value={wbFileDrafts[workspace]}
+                          placeholder={t('留空自动查找 ~/.dsh/ideas-tokens/{workspace}-agent-rw.token', { workspace })}
+                          onChange={(event) => {
+                            const value = event.target.value
+                            setWbFileDrafts((drafts) => ({ ...drafts, [workspace]: value }))
+                            setWbFileTouched((drafts) => ({ ...drafts, [workspace]: true }))
+                          }}
+                        />
+                        {saved.source === 'file' ? (
+                          <Button
+                            size="sm"
+                            disabled={Boolean(wbClearing) || busy}
+                            onClick={() => clearWorkbenchPart(workspace, 'file')}
+                          >
+                            {wbClearing === `${workspace}:file` ? t('处理中…') : t('改为自动查找')}
+                          </Button>
+                        ) : null}
+                      </div>
+                      <small>{t('留空并保存后，会自动查找本机默认令牌文件；也可以填入自定义文件路径。')}</small>
+                    </label>
+                  </div>
+                )
+              })}
+              <p className="ip-dialog-note">
+                {t('配置任意一个空间后，云端模式会自动进入三栏工作台；旧版列表与 API Key 配置仍然保留。')}
+              </p>
+            </>
+          ) : (
+            <p className="ip-dialog-note">{t('切到云端模式后，可以在这里配置个人与工作的三栏工作台。')}</p>
+          )}
+        </section>
+
         {/* 数据迁移 */}
         <section className="ip-settings-group">
           <div className="ip-settings-head">
@@ -1794,7 +1974,7 @@ function SettingsDialog({ onClose }) {
 
 /* ---------- 根组件 ---------- */
 
-export function App() {
+function LegacyApp({ showWorkbenchHint = false }) {
   // 换语言时整棵树重新渲染
   useLang()
   const booted = useStore(s => s.booted)
@@ -1813,6 +1993,7 @@ export function App() {
   const searchRef = React.useRef(null)
   const [width, setWidth] = React.useState(1200)
   const [settingsOpen, setSettingsOpen] = React.useState(false)
+  const [settingsFocus, setSettingsFocus] = React.useState(false)
   const narrow = width < 880
   const compact = width < 640
 
@@ -1867,7 +2048,14 @@ export function App() {
   return (
     <div className={`ip-root ${narrow ? 'is-narrow' : ''} ${compact ? 'is-compact' : ''} ${readingDetail ? 'is-reading' : ''} ${view === 'review' ? 'is-review' : ''}`} ref={rootRef}>
       <style>{css}</style>
-      <TopBar searchRef={searchRef} onOpenSettings={() => setSettingsOpen(true)} />
+      <TopBar searchRef={searchRef} onOpenSettings={() => { setSettingsFocus(false); setSettingsOpen(true) }} />
+      {showWorkbenchHint ? (
+        <div className="ip-workbench-hint" role="status">
+          <span className="ip-workbench-hint-icon"><Icon name="cloud" size={14} /></span>
+          <span className="ip-workbench-hint-text">{t('三栏工作台还没启用；当前仍可使用旧版云端列表。')}</span>
+          <Button size="sm" onClick={() => { setSettingsFocus(true); setSettingsOpen(true) }}>{t('配置工作台')}</Button>
+        </div>
+      ) : null}
       {readingDetail ? null : <CaptureBar highlight={highlightCapture} />}
       {booted && !readingDetail ? <StatusTabs /> : null}
       {booted && !readingDetail && !error && mode === 'local' ? <ContinuityBar onOpenSettings={() => setSettingsOpen(true)} /> : null}
@@ -1899,10 +2087,38 @@ export function App() {
           </>
         )}
       </div>
-      {settingsOpen ? <SettingsDialog onClose={() => setSettingsOpen(false)} /> : null}
+      {settingsOpen ? <SettingsDialog onClose={() => { setSettingsOpen(false); setSettingsFocus(false) }} focusWorkbench={settingsFocus} /> : null}
       <Toast />
     </div>
   )
+}
+
+/**
+ * 根组件：先读设置再决定界面。
+ * - 云端模式且至少一个空间已配置可用工作台令牌 → 新的三栏工作台；
+ * - 本机模式或仅旧 API Key → 原界面保持 100% 可用，仅云端未配工作台时显示一条引导。
+ */
+export function App() {
+  useLang()
+  const settings = useStore((s) => s.settings)
+  const loadedRef = React.useRef(false)
+  React.useEffect(() => {
+    if (loadedRef.current) return
+    loadedRef.current = true
+    loadSettings()
+  }, [])
+  if (!settings) {
+    return (
+      <div className="ip-root">
+        <style>{css}</style>
+        <Spinner label={t('正在读取设置…')} />
+      </div>
+    )
+  }
+  if (shouldUseWorkbench(settings)) {
+    return <WorkbenchApp SettingsDialog={SettingsDialog} clientEnv={clientEnv} />
+  }
+  return <LegacyApp showWorkbenchHint={settings.mode === 'cloud'} />
 }
 
 /* ---------- 宿主客户端服务（可选：会话搜索 / 打开会话 / 新建会话预填） ---------- */

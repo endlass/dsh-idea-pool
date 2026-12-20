@@ -327,7 +327,16 @@ test('settings：公开设置没有密钥；改 device 同步 state.device', asy
     assert.equal(JSON.stringify(publicBefore).includes('sk-secret'), false)
     assert.equal(publicBefore.settings.mode, 'local')
     assert.equal(publicBefore.settings.device, 'dsh-old')
-    assert.deepEqual(publicBefore.settings.cloud, { base: 'https://x.example/api', hasKey: true, keyHint: 'oken' })
+    assert.deepEqual(publicBefore.settings.cloud, {
+      base: 'https://x.example/api',
+      hasKey: true,
+      keyHint: 'oken',
+      workbenchBase: 'https://www.zhaoningyuan.com/ideas/api/v2/workbench',
+      workspaces: {
+        core: { hasToken: false, hint: '', source: 'auto' },
+        work: { hasToken: false, hint: '', source: 'auto' },
+      },
+    })
     assert.match(publicBefore.settings.storagePath, /state\.json$/)
 
     const updated = await service.updateSettings({ device: 'dsh-new' })

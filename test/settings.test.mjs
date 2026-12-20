@@ -3,7 +3,14 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import { readdir, readFile, stat, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
-import { CLOUD_DEFAULT_BASE, Settings, cloudKeyHint, defaultSettings, publicSettings } from '../lib/settings.mjs'
+import {
+  CLOUD_DEFAULT_BASE,
+  Settings,
+  WORKBENCH_DEFAULT_BASE,
+  cloudKeyHint,
+  defaultSettings,
+  publicSettings,
+} from '../lib/settings.mjs'
 import { assertPosixMode, cleanup, tempRoot } from './helpers.mjs'
 
 async function withRoot(fn) {
@@ -21,12 +28,33 @@ test('默认设置：local 模式 + 默认云端 base，读不凭空建文件', 
   await withRoot(async (root) => {
     const settings = new Settings({ root, device: 'dsh-test' })
     const value = await settings.read()
-    assert.deepEqual(value, { device: 'dsh-test', mode: 'local', cloud: { base: CLOUD_DEFAULT_BASE, apiKey: '' } })
+    assert.deepEqual(value, {
+      device: 'dsh-test',
+      mode: 'local',
+      cloud: {
+        base: CLOUD_DEFAULT_BASE,
+        apiKey: '',
+        workbenchBase: WORKBENCH_DEFAULT_BASE,
+        workspaces: {
+          core: { token: '', tokenFile: '' },
+          work: { token: '', tokenFile: '' },
+        },
+      },
+    })
     assert.deepEqual(defaultSettings('dsh-test'), value)
     assert.equal(CLOUD_DEFAULT_BASE, '')
     await assert.rejects(stat(join(root, 'settings.json')), (err) => err.code === 'ENOENT')
     // 公开视图：无密钥
-    assert.deepEqual(publicSettings(value).cloud, { base: CLOUD_DEFAULT_BASE, hasKey: false, keyHint: '' })
+    assert.deepEqual(publicSettings(value).cloud, {
+      base: CLOUD_DEFAULT_BASE,
+      hasKey: false,
+      keyHint: '',
+      workbenchBase: WORKBENCH_DEFAULT_BASE,
+      workspaces: {
+        core: { hasToken: false, hint: '', source: 'auto' },
+        work: { hasToken: false, hint: '', source: 'auto' },
+      },
+    })
   })
 })
 
@@ -59,7 +87,16 @@ test('读取清洗：非法 mode/base/apiKey 回默认值，合法 apiKey 保留
     assert.equal(value.cloud.base, CLOUD_DEFAULT_BASE)
     assert.equal(value.cloud.apiKey, 'sk-keep-1234')
     const publicValue = publicSettings(value)
-    assert.deepEqual(publicValue.cloud, { base: CLOUD_DEFAULT_BASE, hasKey: true, keyHint: '1234' })
+    assert.deepEqual(publicValue.cloud, {
+      base: CLOUD_DEFAULT_BASE,
+      hasKey: true,
+      keyHint: '1234',
+      workbenchBase: WORKBENCH_DEFAULT_BASE,
+      workspaces: {
+        core: { hasToken: false, hint: '', source: 'auto' },
+        work: { hasToken: false, hint: '', source: 'auto' },
+      },
+    })
   })
 })
 
@@ -78,7 +115,15 @@ test('update：写入 600、原子写、只留一份、目录 700', async () => 
     assert.deepEqual(saved, {
       device: 'dsh-new',
       mode: 'cloud',
-      cloud: { base: CLOUD_DEFAULT_BASE, apiKey: '' },
+      cloud: {
+        base: CLOUD_DEFAULT_BASE,
+        apiKey: '',
+        workbenchBase: WORKBENCH_DEFAULT_BASE,
+        workspaces: {
+          core: { token: '', tokenFile: '' },
+          work: { token: '', tokenFile: '' },
+        },
+      },
     })
     assert.deepEqual(await new Settings({ root }).read(), saved)
   })
@@ -124,7 +169,16 @@ test('publicSettings：永远不返回 apiKey，只给 hasKey/keyHint/末四位/
     assert.equal(JSON.stringify(publicValue).includes('sk-top-secret'), false)
     assert.equal(JSON.stringify(publicValue).includes('apiKey'), false)
     assert.deepEqual(Object.keys(publicValue).sort(), ['cloud', 'device', 'mode'])
-    assert.deepEqual(publicValue.cloud, { base: 'https://cloud.example', hasKey: true, keyHint: '9876' })
+    assert.deepEqual(publicValue.cloud, {
+      base: 'https://cloud.example',
+      hasKey: true,
+      keyHint: '9876',
+      workbenchBase: WORKBENCH_DEFAULT_BASE,
+      workspaces: {
+        core: { hasToken: false, hint: '', source: 'auto' },
+        work: { hasToken: false, hint: '', source: 'auto' },
+      },
+    })
     assert.equal(publicValue.mode, 'cloud')
     // 缺省参数也能用
     assert.deepEqual(Object.keys(publicSettings(undefined)).sort(), ['cloud', 'device', 'mode'])

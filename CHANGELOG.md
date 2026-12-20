@@ -1,5 +1,17 @@
 # Changelog
 
+## 0.4.0 — local release candidate（2026-12-20）
+
+### 新增
+- 云端三栏工作台（`lib/cloud-engine.mjs` 的 `WorkbenchEngine` + Host 代理 `/idea-pool/api/workbench/*`）：正式主题、随手灵感、待审核三条完整路径；个人 `core` / 工作 `work` 双空间切换，分别使用各自 Scoped Token 访问 ideas-api `/api/v2/workbench/*`。
+- 设置新增 `cloud.workbenchBase`（默认受控工作台地址）与 `cloud.workspaces.{core,work}`：支持本机 `tokenFile`（自动检测 `~/.dsh/ideas-tokens/<space>-agent-rw.token`，支持 `token=` 元数据行）或手填 `token`；`settings.json` 保持 600，公开设置只回 `hasToken`/`hint`/`source`，令牌不出 Host、不进错误文案。
+- 侧栏清爽阅读态 UI：紧凑空间切换胶囊 + 刷新；正式主题四状态/关注筛选、搜索、详情/状态卡/修订与「推进到当前会话」；随手灵感单行回车快捕、默认待整理、状态/来源/标签筛选、转正式题（1500 字节计数）/并入搜索点选/归档恢复/底部历史收件箱抽屉；待审核清爽提案卡（一键采纳/微调后采纳/暂缓 14 天/不需要，默认收起编辑与拒因框）及待确认线索。
+- 切空间使用 `AbortController` + 请求代次，取消旧请求、丢弃迟到响应并清空草稿/展开态；所有工作台写请求带 `client_id`，409 过期/冲突不盲目重试。
+- 新增 0.4.0 双空间/工作台引擎/代理路由/设置安全/UI 契约测试；`engines.dsh` 放宽到 `>=0.2.2-rc.1 <1.0.0`。
+
+### 兼容
+- 本机模式与旧云端模式（`cloud.base` + `cloud.apiKey`）原样保留；仅配置旧 API Key 的云端用户仍进入旧列表，并在顶部看到一键配置三栏工作台的引导。旧 `/idea-pool` 路由鉴权、错误映射与本机数据契约不变。
+
 ## 0.3.1 — published
 
 - Published to npm as `dsh-idea-pool@0.3.1` (`latest`).

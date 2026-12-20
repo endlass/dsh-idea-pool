@@ -1,9 +1,9 @@
-# dsh-idea-pool 契约（v0.3.1）
+# dsh-idea-pool 契约（v0.4.0）
 
 本文件是 Host 与 Client 两个半片的唯一接口约定。改动先改这里，两边同步。
 下面的描述以实现为准（v0.3.1，本机 / 云端双模已实现）；契约与实现不一致时，先修实现或先改本文件，不要两套口径并存。
 
-- 目标 DSH：`0.2.2-rc.1` 及以上的 `0.2.x`（`engines.dsh: >=0.2.2-rc.1 <0.3.0`）。
+- 目标 DSH：`>=0.2.2-rc.1 <1.0.0`（保留 0.2.x 公开 `admit()` / `requestRejection()` 兼容分支）。
 - 两种运行模式：本机模式（默认，数据在 `$DSH_HOME/idea-pool/`）与云端模式（用户自备 ideas-api v2 后端）。
 - 包名 / 插件 id / slot key：`dsh-idea-pool` / `idea-pool`。
 - 不预置任何第三方云端地址：云端基址由用户显式配置（`CLOUD_DEFAULT_BASE = ''`）。
@@ -27,6 +27,7 @@ dsh-idea-pool/
   lib/tools.mjs           agent 工具 idea_pool(action)
   test/*.test.mjs         node:test
   client/                 客户端源码（client-dev 所有）
+  client/workbench.jsx    v0.4 云端三栏工作台（正式主题 / 随手灵感 / 待审核）
   client.js               esbuild 构建产物（不手写）
   icon.svg                client-dev
 ```
@@ -375,3 +376,66 @@ v0.1 的「只做本机」作废；以下为 P2 增量，未提到的地方保�
 - 设置 →「数据迁移」之后新增「云端连续性」区块：云端状态 / 上次刷新 / 差异 / 刷新按钮 + 单向说明。
 - 降级：连续性检查在 boot 后异步进行，不阻塞列表与本地功能；不可达不重复弹 toast（状态条 + 设置内联说明各一次）。
 - 文案必须明确「单向刷新，不是双向同步」。
+
+## 13. v0.4.0 云端三栏工作台
+
+### 13.1 设置（600 文件；令牌永不回传）
+
+`settings.json` 在 v0.2 形态上新增，旧字段与旧 `apiKey` 语义原样保留：
+
+```jsonc
+{
+  "device": "dsh-win",
+  "mode": "cloud",
+  "cloud": {
+    "base": "",                                  // 旧云端列表基址（可选）
+    "apiKey": "",                                // 旧云端 Key（只落盘、不回传）
+    "workbenchBase": "https://www.zhaoningyuan.com/ideas/api/v2/workbench",
+    "workspaces": {
+      "core": { "token": "", "tokenFile": "" },
+      "work": { "token": "", "tokenFile": "" }
+    }
+  }
+}
+```
+
+- `cloud.workbenchBase` 默认 `https://www.zhaoningyuan.com/ideas/api/v2/workbench`；只接受 http(s)，去尾斜杠。
+- `cloud.workspaces.{core,work}` 每个空间二选一：手填 `token` 或 `tokenFile`。
+  - `POST /api/settings` 可传 `cloud.workspaces.<ws>.token`（非空才更新）、`tokenFile`（非空才更新）、`clearToken`、`clearTokenFile`（布尔）。同一空间非空 `token` 与 `tokenFile` 同时提交 → 400；写入任一方式会清掉另一方式；`clearToken`/`clearTokenFile` 分别清空。
+  - `tokenFile` 为空时自动查找 `<DSH_HOME>/ideas-tokens/<ws>-agent-rw.token`（`DSH_HOME` 默认 `~/.dsh`）。文件既可为裸令牌，也可为 `key=value` 文本；解析器只取 `token=` 行，绝不解析 `prefix` 等其他行、绝不把文件内容回传。
+  - `GET /api/settings` 的公开形状：`cloud.workbenchBase` 与 `cloud.workspaces.<ws> = { hasToken: boolean, hint: string, source: 'manual'|'file'|'auto' }`。**永不返回 `token` 或 `tokenFile`**；`hint` 仅末四位，无令牌为空串。
+- 云端模式且至少一个空间 `hasToken=true` → 客户端显示三栏工作台；本机模式或仅配置旧 `apiKey` → 继续显示旧界面（旧列表/旧 API Key 完全兼容）。云端模式未配置工作台时旧界面顶部显示一条可一键打开设置引导，不阻断旧列表。
+
+### 13.2 本机 Host 代理（前缀 `/idea-pool/api/workbench/*`）
+
+所有请求先经过 §3 的 DSH `connection` 信任栅栏、写请求 `sec-fetch-site` 检查与 1 MB body 上限；这些规则不变。代理只接受 `workspace=core|work`（省略按 `core`；非法 400），令牌只在 Host 侧按 workspace 选取，客户端自带的 `Authorization` / `X-API-Key` 完全不参与；上游请求只带 `Authorization: Bearer <space token>` 与 `X-Workspace`。
+
+| 方法 | 本机路径 | 上游（ideas-api `/api/v2/workbench/*`） |
+| --- | --- | --- |
+| GET | `/api/workbench/summary?workspace=` | `GET /summary` |
+| GET | `/api/workbench/topics?workspace=&status=&q=&limit=` | `GET /topics` |
+| GET | `/api/workbench/topics/{no}?workspace=` | `GET /topics/{no}` |
+| GET | `/api/workbench/sparks?workspace=&status=&source_type=&tag=&limit=&cursor=` | `GET /sparks` |
+| POST | `/api/workbench/sparks?workspace=` | `POST /sparks`（只透传业务字段；服务端强制 `manual_web` / `L0` / `online`） |
+| POST | `/api/workbench/sparks/{id}/{promote\|merge\|archive\|restore}?workspace=` | 同名 `POST /sparks/{id}/{action}` |
+| GET | `/api/workbench/proposals?workspace=&status=&limit=&cursor=` | `GET /proposals`（默认 pending，含 items 成员预览与 target） |
+| POST | `/api/workbench/proposals/{id}/{approve\|snooze\|reject}?workspace=` | 同名 `POST /proposals/{id}/{action}` |
+| GET | `/api/workbench/queue?workspace=&limit=` | `GET /queue`（open `unverified_signals`） |
+| POST | `/api/workbench/signals/{id}/resolve?workspace=` | `POST /signals/{id}/resolve`（action `merge`/`adopt` 或 `dismiss`/`ignore`） |
+| GET | `/api/workbench/inboxes?workspace=` | `GET /inboxes`（每个 inbox 附带 open+folded signals 预览） |
+| POST | `/api/workbench/inbox-signals/{id}/materialize?workspace=` | `POST /inbox-signals/{id}/materialize` |
+
+- 引擎 `WorkbenchEngine` 位于 `lib/cloud-engine.mjs`。所有写入缺省自动生成稳定格式 `client_id`，调用方显式提供时原样透传；查询参数只允许 `status/q/watching/limit/source_type/tag/cursor`，不透传 `workspace` 给上游 query（由 header 控制空间）。
+- 成功响应必须是 JSON 对象且 `ok === true`；错误映射为友好中文并保留 HTTP 状态与 `code`（401 令牌失效 / 403 空间或角色不允许 / 404 不存在或不在当前空间 / 409 冲突或建议过期 / 5xx→502 / 网络与超时→502）。远端错误、网络错误、日志与返回值都不得包含令牌（双保险替换 `***`）。
+- 401/403/404 永不触发跨空间回退；409 不自动重试写操作。
+- 上游只接受数据库静态 Scoped Token 且 role ∈ {agent_rw, admin}，强制 `X-Workspace`；拒绝 `read_only`/`ingest_only`/`triage_worker`/OAuth/旧 `X-API-Key`。旧 `/api/*` 与 `/api/review/*` 的人类身份 + CSRF 语义不在本版改动范围。
+- 上游写入统一 `if_rev`（及 merge 的 `target_if_rev`）为非负整数，`client_id` 幂等回执按真实 `auth.label`；409 建议过期由上游单事务释放整单。
+
+### 13.3 工作台 UI 行为
+
+- 顶栏：紧凑空间切换胶囊 `个人 core` / `工作 work` + 刷新 + 设置。切换空间：`AbortController.abort()` 取消旧空间请求、递增代次丢弃迟到响应、清空旧空间数据/筛选/详情/草稿与展开态（工作台组件用 `${workspace}:${epoch}` 作为 key 重新挂载）。
+- Tab 1 正式主题：四状态（推进中/待启动/搁置/已完成）与 `关注` 派生筛选、搜索、单列卡片、详情/当前状态卡/原文折叠/线索/关联产出/修订记录；保留「推进到当前会话」——调用宿主 `uiWorkspace.startSession` 预填推进提示词，不支持时退回复制。
+- Tab 2 随手灵感：单行回车快捕；默认只看「待整理」；状态/来源/标签胶囊筛选；卡片操作「转为正式主题」（弹窗含 1500 字节计数器）、「并入已有主题」（搜索并点选目标主题）、「归档」/「移回待整理」；底部折叠「历史收件箱」抽屉，单条按需物化。
+- Tab 3 待审核：红点角标 = 待审核提案 + open 线索；清爽阅读态提案卡（大号标题、一句理由、摘要、关联灵感折叠展开前 2 条，默认收起微调与拒因面板），四按钮「一键采纳 / 微调后采纳 / 暂缓 14 天 / 不需要」；下方承接待确认线索，采纳时读取当前主题 rev 并编辑状态卡，忽略为 dismiss。
+- 所有写成功按 HTTP 2xx + JSON 对象 + `ok===true` 判定；错误用页面内 toast，不回显令牌。无 `window.prompt`；所有链接仅允许 http(s)（相对路径按当前位置解析），其余降级为不可点击文本。
+- 离线/令牌失效/未配置时：未配置显示引导面板与「去配置工作台」；可用数据已加载后断网保留旧数据并显示可刷新提示条；404 不回退到其他空间。

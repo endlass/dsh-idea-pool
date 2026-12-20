@@ -6,7 +6,7 @@
 
 | 项 | 要求 |
 | --- | --- |
-| DeepSeek Harness | `0.2.2-rc.1` 及以上的 `0.2.x`（插件 `engines.dsh` 限制 `<0.3.0`）；同一份代码已在 `0.2.2-rc.5` 与 `0.2.3-alpha.3` 双端实测 |
+| DeepSeek Harness | `0.2.2-rc.1` 及以上（v0.4.0 `engines.dsh: >=0.2.2-rc.1 <1.0.0`）；保留 0.2.x/0.3 `admit()` 兼容分支 |
 | 运行环境 | DSH 桌面版或 web 版均可（插件装在某个 profile 里） |
 | Node.js | 只有从源码开发/构建时需要（`>=20`）；安装现成插件不需要 |
 
@@ -44,13 +44,22 @@ dsh plugin --profile desktop add "file:/绝对路径/dsh-idea-pool"
 
 本机模式不需要填任何云端地址或 API Key。
 
+## v0.4 云端三栏工作台（可选）
+
+在设置 → 云端模式 → 「三栏工作台」里配置 `个人 core` 与/或 `工作 work`：
+
+- **自动读取本机令牌文件**：`tokenFile` 留空并保存，插件自动查找 `~/.dsh/ideas-tokens/core-agent-rw.token` 与 `work-agent-rw.token`（只读文件即可，支持 `token=...` 元数据行）；也可以填入自定义文件路径。
+- **手填令牌**：粘贴 ideas-api 为对应空间签发的静态 Scoped Token（role 为 `agent_rw` 或 `admin`）；保存后页面只显示 `hasToken` 与末四位。
+- 配置任意一个空间后，云端模式会自动显示三栏（正式主题 / 随手灵感 / 待审核）；未配置时仍可使用旧版列表与旧 API Key。
+- 令牌只落本机 600 权限的设置文件或由 Host 读取文件，不会回传页面。重启/重新加载 DSH 后生效。
+
 ## 数据位置
 
 | 文件 | 说明 |
 | --- | --- |
 | `$DSH_HOME/idea-pool/state.json` | 本机灵感池数据（目录 700、文件 600） |
 | `$DSH_HOME/idea-pool/state.json.bak` | 每天第一次写入前的备份（只留一份） |
-| `$DSH_HOME/idea-pool/settings.json` | 设备标识、运行模式、云端基址与 API Key（600） |
+| `$DSH_HOME/idea-pool/settings.json` | 设备标识、运行模式、云端基址与 API Key、v0.4 工作台地址与双空间令牌/令牌文件路径（600） |
 
 `DSH_HOME` 默认是 `~/.dsh`。删除 `state.json` 等于清空本机灵感池。详见 [`README.md`](README.md) 与 [`SECURITY.md`](SECURITY.md)。
 

@@ -319,6 +319,7 @@ export const EN = {
   "差异": "Diff",
   "系统": "System",
   "本人": "You",
+  "账号代理写入": "Account agent write",
   "自动采集": "Auto capture",
   "会话助手": "Session assistant",
   "工作空间": "Work space",

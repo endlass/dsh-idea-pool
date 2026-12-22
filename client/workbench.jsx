@@ -136,7 +136,7 @@ function actorLabel(actor) {
   if (!value) return t('系统')
   if (value === 'web') return t('网页')
   if (value.startsWith('oauth:')) return 'Gemini'
-  if (/core-agent-rw|work-agent-rw/i.test(value)) return t('本人')
+  if (/core-agent-rw|work-agent-rw/i.test(value)) return t('账号代理写入')
   if (/doubao|ingest/i.test(value)) return t('自动采集')
   return t('会话助手')
 }

@@ -2,3 +2,7 @@
 # Windows 上 core.autocrlf=true 会把检出内容转成 CRLF，于是每次 `npm run build`
 # 之后 git 都判它「已修改」（内容其实一致，只是行尾不同）。钉成 LF 后构建完即干净。
 client.js text eol=lf
+# 源码同样要 LF 检出且属性生效：esbuild 会把 client/styles.css 原文内嵌进 client.js。
+# Windows 上 core.autocrlf=true 会把源码转成 CRLF，本地构建产物因此比 Linux/CI 多出 \r，
+# 导致「本地 build 干净、CI 判 client.js stale」的假失败（2026-12-24 实测）。
+client/** text eol=lf

@@ -6,9 +6,9 @@ import { readFile } from 'node:fs/promises'
 const root = new URL('../', import.meta.url)
 const read = (path) => readFile(new URL(path, root), 'utf8')
 
-test('package：0.4.0 且 engines.dsh 放宽到 <1.0.0', async () => {
+test('package：0.4.1 且 engines.dsh 保持 <1.0.0（兼容线不变）', async () => {
   const pkg = JSON.parse(await read('package.json'))
-  assert.equal(pkg.version, '0.4.0')
+  assert.equal(pkg.version, '0.4.1')
   assert.equal(pkg.engines.dsh, '>=0.2.2-rc.1 <1.0.0')
 })
 

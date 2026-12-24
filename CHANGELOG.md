@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.4.1 — 2026-12-24
+
+### 兼容
+- DSH `0.4.0-alpha.1`：`ctx.inject` 的关联服务键由 `connection.authentication` 迁移为 `connection:authentication`（官方 0.4 指南要求；旧 `.` 键在当前版本仅作过渡兼容）。
+- `dsh.client.inject` 由已不存在的 `@deepseek-ai/dsh-client-runtime` 换成现有的 `@deepseek-ai/dsh-client-ui-slots`；`engines.dsh` 保持既有的 `>=0.2.2-rc.1 <1.0.0` 不放窄。
+- 本机活体：`idea_pool list` 返回真实数据；全量测试 159 项通过。
+
 ## 0.4.0 — local release candidate（2026-12-20）
 
 ### 新增

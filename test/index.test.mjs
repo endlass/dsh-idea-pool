@@ -19,9 +19,9 @@ test('apply：用 ctx.effect 注册 /idea-pool 前缀路由与 idea_pool 工具�
     const { ctx, registrations, disposers } = makeCtx({ rejection: undefined })
     apply(ctx)
 
-    // 0.3 公开契约：连接鉴权必须在注入了 connection.authentication 的子上下文里跑，
+    // 0.4 公开契约：连接鉴权必须在注入了 connection:authentication 的子上下文里跑，
     // 否则 admit() 会抛 "cannot get property ... without inject"。
-    assert.deepEqual(registrations.inject, [['connection.authentication']])
+    assert.deepEqual(registrations.inject, [['connection:authentication']])
 
     assert.equal(registrations.webServer.length, 1)
     const route = registrations.webServer[0]

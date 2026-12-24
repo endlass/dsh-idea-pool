@@ -29,7 +29,7 @@ export function apply(ctx) {
   // 0.2.x 没有这个服务，子上下文永不加载，admissionCtx 保持原 ctx（旧行为不变）。
   let admissionCtx = ctx
   if (typeof ctx.inject === 'function') {
-    ctx.inject(['connection.authentication'], (authed) => {
+    ctx.inject(['connection:authentication'], (authed) => {
       admissionCtx = authed
       return () => {
         admissionCtx = ctx

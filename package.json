@@ -1,6 +1,6 @@
 {
   "name": "dsh-idea-pool",
-  "version": "0.4.0",
+  "version": "0.4.1",
   "description": "DeepSeek Harness 插件：侧栏灵感池工作台，本机优先、云端可选，并支持受控双空间工作台。",
   "type": "module",
   "main": "index.js",
@@ -17,7 +17,7 @@
     "client": {
       "platform": "web",
       "inject": [
-        "@deepseek-ai/dsh-client-runtime"
+        "@deepseek-ai/dsh-client-ui-slots"
       ]
     }
   },
